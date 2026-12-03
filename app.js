@@ -33,7 +33,115 @@ async function salesPage(){let tripOpts=[{value:'',label:'Direct sale / સી�
  $('#save').onclick=async()=>{const qty=Number($('#qty').value),price=Number($('#price').value),saleType=$('#saleType').value;if(qty<=0||price<0)return msg('Enter valid quantity and price');const pay=$('#payment').value;let payload={customer_name:$('#customer').value.trim()||'Walk-in',product_id:$('#product').value,sale_type:saleType,quantity:qty,unit:saleType==='loose'?'kg':'packet',unit_price:price,paid:$('#paid').value===''?(pay==='credit'?0:qty*price):Number($('#paid').value),payment_mode:pay==='cash'?'cash':pay==='upi'?'upi':pay==='credit'?'credit':'partial',source:profile.role==='feri'?'feri':'direct',trip_id:profile.role==='feri'?($('#trip').value||null):null,created_by:user.id};if(profile.role==='feri'&&!payload.trip_id)return msg('Start a Feri trip first');const {error}=await client.from('sales').insert(payload);if(error)return msg(error.message);msg('Sale saved to cloud');salesPage()};
  const {data,error}=profile.role==='owner'?await client.from('sales').select('customer_name,quantity,unit,unit_price,total,created_at').order('created_at',{ascending:false}).limit(8):{data:[],error:null};$('#recentSales').innerHTML=error?`<span class="danger">${esc(error.message)}</span>`:(data||[]).length?(data||[]).map(x=>`<div class="list-row"><span><b>${esc(x.customer_name||'Walk-in')}</b><small>${x.quantity} ${x.unit} • ₹${x.unit_price}/unit</small></span><b>₹${Number(x.total).toFixed(2)}</b></div>`).join(''):'No sales yet';bindPageLinks()}
 async function feriPage(){let {data:trips,error}=await client.from('feri_trips').select('id,trip_date,status,opening_cash,cash_submitted,upi_submitted,seller_id').order('created_at',{ascending:false}).limit(20);shell(`<h2 class="page-title">Feri / ફેરિયો</h2><p class="page-subtitle">Load, travel, sales and return records</p>${profile.role==='owner'||profile.role==='feri'?`<div class="card"><h3>Start trip / ફેરો શરૂ કરો</h3>${field('Opening cash ₹ / શરૂઆતની રોકડ','cash','number','0','min="0" step="0.01"')}${btn('Start my trip')}</div>`:''}<div class="card"><h3>Recent trips</h3><div id="tripList">${error?esc(error.message):(trips||[]).map(t=>`<div class="list-row"><span><b>${esc(t.trip_date)}</b><small>${esc(t.status)} • Opening ₹${t.opening_cash}</small></span><span class="tag">${t.status}</span></div>`).join('')||'<div class="empty">No trips recorded</div>'}</div></div>`);if($('#save'))$('#save').onclick=async()=>{const {error}=await client.from('feri_trips').insert({seller_id:user.id,opening_cash:Number($('#cash').value||0)});if(error)return msg(error.message);msg('Feri trip started');feriPage()};bindPageLinks()}
-async function stockPage(){if(profile.role!=='owner'){shell('<div class="card"><h2>Owner access only</h2><p class="muted">Finished stock overview is available to the owner.</p></div>');return}let [p,k,s]=await Promise.all([client.from('production_batches').select('product_id,finished_kg'),client.from('packing_batches').select('product_id,packet_size_g,packets_made,damaged_packets'),client.from('sales').select('product_id,sale_type,quantity,unit')]);let map={};products.forEach(x=>map[x.id]={name:x.name,loose:0,packed:0});(p.data||[]).forEach(x=>{if(map[x.product_id])map[x.product_id].loose+=Number(x.finished_kg)});(k.data||[]).forEach(x=>{if(map[x.product_id]){let good=Number(x.packets_made)-Number(x.damaged_packets);map[x.product_id].loose-=good*Number(x.packet_size_g)/1000;map[x.product_id].packed+=good}});(s.data||[]).forEach(x=>{if(map[x.product_id]){if(x.unit==='kg')map[x.product_id].loose-=Number(x.quantity);else map[x.product_id].packed-=Number(x.quantity)}});shell(`<h2 class="page-title">Finished stock / તૈયાર સ્ટોક</h2><p class="page-subtitle">Estimated from cloud production, packing and sales records.</p>${Object.values(map).map(x=>`<div class="card"><b>${esc(x.name)}</b><div class="two-col" style="margin-top:12px"><div><div class="metric-value">${x.loose.toFixed(2)} kg</div><div class="metric-label">Loose estimate</div></div><div><div class="metric-value">${x.packed.toFixed(0)}</div><div class="metric-label">Packed packets</div></div></div></div>`).join('')||'<div class="empty">No product records</div>'}<div class="notice">Important: this is a preliminary estimate. It does not yet reconcile opening stock, approved batches, Feri load/returns, damaged stock or stock adjustments. Verify before using for business decisions.</div>`)}
+async function async function stockPage(){
+  if(profile.role!=='owner'){
+    shell('<div class="card"><h2>Owner access only</h2><p class="muted">Finished stock overview is available to the owner.</p></div>');
+    return;
+  }
+  let [p,k,s]=await Promise.all([
+    client.from('production_batches').select('product_id,finished_kg'),
+    client.from('packing_batches').select('product_id,packet_size_g,packets_made,damaged_packets'),
+    client.from('sales').select('product_id,sale_type,quantity,unit')
+  ]);
+  const errs=[p.error?.message,k.error?.message,s.error?.message].filter(Boolean);
+  let map={};
+  products.forEach(x=>map[x.id]={name:x.name,loose:0,packed:0});
+  (p.data||[]).forEach(x=>{if(map[x.product_id])map[x.product_id].loose+=Number(x.finished_kg)});
+  (k.data||[]).forEach(x=>{
+    if(map[x.product_id]){
+      let good=Number(x.packets_made)-Number(x.damaged_packets);
+      map[x.product_id].loose-=good*Number(x.packet_size_g)/1000;
+      map[x.product_id].packed+=good;
+    }
+  });
+  (s.data||[]).forEach(x=>{
+    if(map[x.product_id]){
+      if(x.unit==='kg')map[x.product_id].loose-=Number(x.quantity);
+      else map[x.product_id].packed-=Number(x.quantity);
+    }
+  });
+
+  const matOpts=materials.map(m=>({value:m.id,label:`${m.name} (${m.unit})`}));
+  const unitOpts=['kg','litre','piece','packet'].map(u=>({value:u,label:u}));
+
+  shell(`
+    <h2 class="page-title">Finished stock / તૈયાર સ્ટોક</h2>
+    <p class="page-subtitle">Estimated from cloud production, packing and sales records.</p>
+    ${errs.length?`<div class="notice danger">Data load issue: ${esc(errs.join(' | '))}</div>`:''}
+    ${Object.values(map).map(x=>`
+      <div class="card">
+        <b>${esc(x.name)}</b>
+        <div class="two-col" style="margin-top:12px">
+          <div><div class="metric-value">${x.loose.toFixed(2)} kg</div><div class="metric-label">Loose estimate</div></div>
+          <div><div class="metric-value">${x.packed.toFixed(0)}</div><div class="metric-label">Packed packets</div></div>
+        </div>
+      </div>
+    `).join('')||'<div class="empty">No product records</div>'}
+
+    <div class="card">
+      <h3>Add new product / નવી વસ્તુ ઉમેરો</h3>
+      ${field('Product name / વસ્તુનું નામ','newProdName','text','e.g. Chavana')}
+      <button class="primary" id="addProdBtn">Add product</button>
+    </div>
+
+    <div class="card">
+      <h3>Add raw material / નવો કાચો માલ</h3>
+      ${field('Material name / સામગ્રીનું નામ','newMatName','text','e.g. Ajwain')}
+      ${select('Unit / એકમ','newMatUnit',unitOpts)}
+      <button class="primary" id="addMatBtn">Add material</button>
+    </div>
+
+    <div class="card">
+      <h3>Material stock adjustment / સ્ટોક એડજસ્ટમેન્ટ</h3>
+      ${select('Material / સામગ્રી','adjMat',matOpts)}
+      ${field('Adjustment quantity / જથ્થો','adjQty','number','0.00','min="0.001" step="0.001"')}
+      ${field('Notes / નોંધ','adjNotes','text','Opening balance or physical count adjustment')}
+      <button class="primary" id="addAdjBtn">Save adjustment</button>
+    </div>
+
+    <div class="notice">Important: this is a preliminary estimate. It does not yet reconcile opening stock, approved batches, Feri load/returns, damaged stock or stock adjustments. Verify before using for business decisions.</div>
+  `);
+
+  $('#addProdBtn').onclick=async()=>{
+    const name=$('#newProdName').value.trim();
+    if(!name)return msg('Enter a product name');
+    const {error}=await client.from('products').insert({name,active:true});
+    if(error)return msg(error.message);
+    await loadMasters();
+    msg('Product added');
+    stockPage();
+  };
+
+  $('#addMatBtn').onclick=async()=>{
+    const name=$('#newMatName').value.trim();
+    const unit=$('#newMatUnit').value;
+    if(!name)return msg('Enter a material name');
+    const {error}=await client.from('raw_materials').insert({name,unit,active:true});
+    if(error)return msg(error.message);
+    await loadMasters();
+    msg('Material added');
+    stockPage();
+  };
+
+  $('#addAdjBtn').onclick=async()=>{
+    const material_id=$('#adjMat').value;
+    const quantity=Number($('#adjQty').value);
+    const notes=$('#adjNotes').value.trim()||'Stock adjustment';
+    if(!material_id||quantity<=0)return msg('Select material and enter valid quantity');
+    const {error}=await client.from('material_transactions').insert({
+      material_id,
+      direction:'adjustment',
+      quantity,
+      rate:0,
+      notes,
+      created_by:user.id
+    });
+    if(error)return msg(error.message);
+    msg('Stock adjustment saved');
+    stockPage();
+  };
+}
+
 async function workPage(){if(profile.role==='packing')return formPage('packing');if(profile.role==='production')return formPage('production');let [p,k]=await Promise.all([client.from('production_batches').select('id,finished_kg,status,created_at,products(name)').order('created_at',{ascending:false}).limit(30),client.from('packing_batches').select('id,packets_made,damaged_packets,brand,packet_size_g,status,created_at,products(name)').order('created_at',{ascending:false}).limit(30)]);shell(`<h2 class="page-title">Work review / કામની સમીક્ષા</h2><p class="page-subtitle">Owner can approve or reject submitted work.</p><div class="card"><h3>Production entries</h3>${p.error?esc(p.error.message):(p.data||[]).map(x=>`<div class="list-row"><span><b>${esc(x.products?.name||'Product')} • ${x.finished_kg} kg</b><small>${new Date(x.created_at).toLocaleString()} • ${esc(x.status)}</small></span>${x.status==='submitted'?`<span><button class="secondary" data-approve="production_batches|${x.id}|approved">Approve</button></span>`:`<span class="tag">${esc(x.status)}</span>`}</div>`).join('')||'<div class="empty">No production entries</div>'}</div><div class="card"><h3>Packing entries</h3>${k.error?esc(k.error.message):(k.data||[]).map(x=>`<div class="list-row"><span><b>${esc(x.products?.name||'Product')} • ${x.packets_made} packets</b><small>${x.brand} • ${x.packet_size_g}g • ${esc(x.status)}</small></span>${x.status==='submitted'?`<button class="secondary" data-approve="packing_batches|${x.id}|approved">Approve</button>`:`<span class="tag">${esc(x.status)}</span>`}</div>`).join('')||'<div class="empty">No packing entries</div>'}</div>`);app.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{let [table,id,status]=b.dataset.approve.split('|');let {error}=await client.from(table).update({status,approved_by:user.id}).eq('id',id);if(error)return msg(error.message);msg('Entry approved');workPage()})}
 function workersPage(){shell(`<h2 class="page-title">Worker accounts / કર્મચારી</h2><div class="card"><h3>Create worker login safely</h3><ol class="small"><li>In Supabase Dashboard open Authentication → Users → Add user.</li><li>Create their email and temporary password. Ask them to change it after first sign-in.</li><li>Copy that user's UUID.</li><li>Run the SQL below in SQL Editor, replacing UUID, name and role.</li></ol><pre style="white-space:pre-wrap;background:#f5f7f3;padding:12px;border-radius:10px;font-size:11px">insert into public.user_profiles(user_id,full_name,role,active) values ('USER-UUID','Worker Name','production',true);</pre><p class="small muted">Allowed roles: production, packing, feri. Never share the owner's password.</p></div>`)}
 async function morePage(){shell(`<h2 class="page-title">More / વધુ</h2><div class="card"><div class="list-row"><span><b>Signed in as</b><small>${esc(profile.full_name)} • ${esc(profile.role)}</small></span><span class="tag">Active</span></div><div class="list-row"><span><b>Database</b><small>Supabase cloud</small></span><span class="tag">Connected</span></div><button class="primary" id="signout">Sign out / બહાર નીકળો</button><div class="notice">Your data is stored in the Supabase project. Keep your project credentials private. Only the publishable key belongs in the website.</div></div>`);$('#signout').onclick=logout}
